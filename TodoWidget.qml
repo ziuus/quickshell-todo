@@ -49,6 +49,196 @@ PanelWindow {
     property color colSuccess: "#3d6b38"
     property color colError: "#ba1a1a"
 
+    // Catppuccin Theme Flavors & Keybindings
+    property string currentFlavor: "mocha"
+    property var flavorList: ["mocha", "macchiato", "frappe", "latte"]
+    property var defaultFlavors: ({
+        "mocha": {
+            "colSurface": "#cc1e1e2e", "colSurfaceLow": "#cc181825", "colSurfaceHigh": "#cc313244", "colSurfaceHighest": "#cc45475a",
+            "colText": "#cdd6f4", "colTextVariant": "#a6adc8", "colOutline": "#585b70", "colOutlineVariant": "#313244",
+            "colPrimary": "#a6e3a1", "colTextOnPrimary": "#11111b", "colTertiary": "#cba6f7", "colSuccess": "#a6e3a1", "colError": "#f38ba8"
+        },
+        "macchiato": {
+            "colSurface": "#cc24273a", "colSurfaceLow": "#cc1e2030", "colSurfaceHigh": "#cc363a4f", "colSurfaceHighest": "#cc494d64",
+            "colText": "#cad3f5", "colTextVariant": "#a5adcb", "colOutline": "#5b6078", "colOutlineVariant": "#363a4f",
+            "colPrimary": "#a6da95", "colTextOnPrimary": "#181926", "colTertiary": "#c6a0f6", "colSuccess": "#a6da95", "colError": "#ee99a0"
+        },
+        "frappe": {
+            "colSurface": "#cc303446", "colSurfaceLow": "#cc292c3c", "colSurfaceHigh": "#cc414559", "colSurfaceHighest": "#cc51576d",
+            "colText": "#c6d0f5", "colTextVariant": "#a5adce", "colOutline": "#626880", "colOutlineVariant": "#414559",
+            "colPrimary": "#a6d189", "colTextOnPrimary": "#232634", "colTertiary": "#ca9ee6", "colSuccess": "#a6d189", "colError": "#e78284"
+        },
+        "latte": {
+            "colSurface": "#cceff1f5", "colSurfaceLow": "#cce6e9ef", "colSurfaceHigh": "#ccdce0e8", "colSurfaceHighest": "#ccbcc0cc",
+            "colText": "#4c4f69", "colTextVariant": "#6c7086", "colOutline": "#acb0be", "colOutlineVariant": "#ccd0da",
+            "colPrimary": "#40a02b", "colTextOnPrimary": "#eff1f5", "colTertiary": "#8839ef", "colSuccess": "#40a02b", "colError": "#d20f39"
+        }
+    })
+    property var flavorPalettes: defaultFlavors
+
+    // Selection & Keybindings State
+    property int selectedIndex: -1
+    property var defaultKeybinds: ({
+        "nav_down": ["j", "Down"],
+        "nav_up": ["k", "Up"],
+        "toggle_done": ["Space"],
+        "delete": ["d", "Delete"],
+        "switch_view": ["Tab"],
+        "escape": ["Escape", "Esc"],
+        "focus_input": ["i"],
+        "toggle_flavor": ["t"]
+    })
+    property var activeKeybinds: defaultKeybinds
+
+    function matchesKey(event, bindSpec) {
+        if (!bindSpec) return false
+        var keys = Array.isArray(bindSpec) ? bindSpec : [bindSpec]
+        for (var i = 0; i < keys.length; i++) {
+            var k = String(keys[i]).toLowerCase().trim()
+            if (event.text && event.text.toLowerCase() === k) return true
+            if (k === "down" && event.key === Qt.Key_Down) return true
+            if (k === "up" && event.key === Qt.Key_Up) return true
+            if (k === "left" && event.key === Qt.Key_Left) return true
+            if (k === "right" && event.key === Qt.Key_Right) return true
+            if ((k === "space" || k === " ") && event.key === Qt.Key_Space) return true
+            if ((k === "delete" || k === "del") && event.key === Qt.Key_Delete) return true
+            if (k === "backspace" && event.key === Qt.Key_Backspace) return true
+            if (k === "tab" && event.key === Qt.Key_Tab) return true
+            if ((k === "escape" || k === "esc") && event.key === Qt.Key_Escape) return true
+            if ((k === "return" || k === "enter") && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) return true
+        }
+        return false
+    }
+
+    function applyFlavor(flavorName) {
+        var p = (root.flavorPalettes && root.flavorPalettes[flavorName]) ? root.flavorPalettes[flavorName] : root.defaultFlavors[flavorName]
+        if (p) {
+            root.currentFlavor = flavorName
+            applyThemeObject(p)
+        }
+    }
+
+    function applyThemeObject(obj) {
+        if (obj.colSurface) root.colSurface = obj.colSurface
+        if (obj.colSurfaceLow) root.colSurfaceLow = obj.colSurfaceLow
+        if (obj.colSurfaceHigh) root.colSurfaceHigh = obj.colSurfaceHigh
+        if (obj.colSurfaceHighest) root.colSurfaceHighest = obj.colSurfaceHighest
+        if (obj.colText) root.colText = obj.colText
+        if (obj.colTextVariant) root.colTextVariant = obj.colTextVariant
+        if (obj.colOutline) root.colOutline = obj.colOutline
+        if (obj.colOutlineVariant) root.colOutlineVariant = obj.colOutlineVariant
+        if (obj.colPrimary) root.colPrimary = obj.colPrimary
+        if (obj.colTextOnPrimary) root.colTextOnPrimary = obj.colTextOnPrimary
+        if (obj.colTertiary) root.colTertiary = obj.colTertiary
+        if (obj.colSuccess) root.colSuccess = obj.colSuccess
+        if (obj.colError) root.colError = obj.colError
+    }
+
+    function cycleFlavor() {
+        var idx = root.flavorList.indexOf(root.currentFlavor)
+        var nextIdx = (idx + 1) % root.flavorList.length
+        var nextFlavor = root.flavorList[nextIdx]
+        root.applyFlavor(nextFlavor)
+        saveThemeFlavorProc.flavor = nextFlavor
+        saveThemeFlavorProc.running = true
+    }
+
+    function handleKeyNavigation(event) {
+        if (inputField.activeFocus || icalUrlInput.activeFocus || eventTitleInput.activeFocus) {
+            if (event.key === Qt.Key_Escape) {
+                inputField.focus = false
+                eventTitleInput.focus = false
+                icalUrlInput.focus = false
+                mainCard.forceActiveFocus()
+                event.accepted = true
+            }
+            return
+        }
+
+        if (root.matchesKey(event, root.activeKeybinds.nav_down)) {
+            if (root.currentMainTab === "tasks") {
+                if (taskModel.count > 0) {
+                    root.selectedIndex = (root.selectedIndex < 0) ? 0 : Math.min(taskModel.count - 1, root.selectedIndex + 1)
+                    event.accepted = true
+                }
+            } else if (root.currentMainTab === "agenda") {
+                if (agendaModel.count > 0) {
+                    root.selectedIndex = (root.selectedIndex < 0) ? 0 : Math.min(agendaModel.count - 1, root.selectedIndex + 1)
+                    event.accepted = true
+                }
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.nav_up)) {
+            if (root.currentMainTab === "tasks") {
+                if (taskModel.count > 0) {
+                    root.selectedIndex = (root.selectedIndex < 0) ? taskModel.count - 1 : Math.max(0, root.selectedIndex - 1)
+                    event.accepted = true
+                }
+            } else if (root.currentMainTab === "agenda") {
+                if (agendaModel.count > 0) {
+                    root.selectedIndex = (root.selectedIndex < 0) ? agendaModel.count - 1 : Math.max(0, root.selectedIndex - 1)
+                    event.accepted = true
+                }
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.toggle_done)) {
+            if (root.currentMainTab === "tasks") {
+                if (root.selectedIndex >= 0 && root.selectedIndex < taskModel.count) {
+                    var rawIdx = taskModel.get(root.selectedIndex).rawIndex
+                    root.toggleTask(rawIdx)
+                    event.accepted = true
+                }
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.delete)) {
+            if (root.currentMainTab === "tasks") {
+                if (root.selectedIndex >= 0 && root.selectedIndex < taskModel.count) {
+                    var delRawIdx = taskModel.get(root.selectedIndex).rawIndex
+                    root.deleteTask(delRawIdx)
+                    if (root.selectedIndex >= taskModel.count) {
+                        root.selectedIndex = taskModel.count - 1
+                    }
+                    event.accepted = true
+                }
+            } else if (root.currentMainTab === "agenda") {
+                if (root.selectedIndex >= 0 && root.selectedIndex < agendaModel.count) {
+                    var ev = agendaModel.get(root.selectedIndex)
+                    if (ev.source === "local" && ev.eventId) {
+                        deleteLocalEventProc.eventId = ev.eventId
+                        deleteLocalEventProc.running = true
+                        if (root.selectedIndex >= agendaModel.count - 1) {
+                            root.selectedIndex = Math.max(0, agendaModel.count - 2)
+                        }
+                        event.accepted = true
+                    }
+                }
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.switch_view)) {
+            root.currentMainTab = (root.currentMainTab === "tasks" ? "agenda" : "tasks")
+            root.selectedIndex = -1
+            event.accepted = true
+        } else if (root.matchesKey(event, root.activeKeybinds.escape)) {
+            if (root.dateTimeSelectorOpen) {
+                root.dateTimeSelectorOpen = false
+                event.accepted = true
+            } else if (root.calendarSettingsOpen) {
+                root.calendarSettingsOpen = false
+                event.accepted = true
+            } else if (root.selectedIndex >= 0) {
+                root.selectedIndex = -1
+                event.accepted = true
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.focus_input)) {
+            if (root.currentMainTab === "tasks") {
+                inputField.forceActiveFocus()
+                event.accepted = true
+            } else if (root.currentMainTab === "agenda") {
+                eventTitleInput.forceActiveFocus()
+                event.accepted = true
+            }
+        } else if (root.matchesKey(event, root.activeKeybinds.toggle_flavor)) {
+            root.cycleFlavor()
+            event.accepted = true
+        }
+    }
+
     // Primary Tab: "tasks" | "agenda"
     property string currentMainTab: "tasks"
 
@@ -135,27 +325,58 @@ PanelWindow {
     Process {
         id: themeProc
         running: true
-        command: ["bash", "-c", "python3 ~/.local/bin/sync-wallpaper-theme.py >/dev/null 2>&1; cat ~/.config/quickshell-todo-widget/theme.json 2>/dev/null | tr -d '\n'"]
+        command: ["bash", "-c", "python3 ~/.local/bin/sync-wallpaper-theme.py >/dev/null 2>&1; cat \"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell-todo-widget/theme.json\" \"./theme.json\" 2>/dev/null | tr -d '\n'"]
         stdout: SplitParser {
             onRead: data => {
                 if (data && data.trim().length > 0) {
                     try {
                         var theme = JSON.parse(data)
-                        if (theme.colSurface) root.colSurface = theme.colSurface
-                        if (theme.colSurfaceLow) root.colSurfaceLow = theme.colSurfaceLow
-                        if (theme.colSurfaceHigh) root.colSurfaceHigh = theme.colSurfaceHigh
-                        if (theme.colSurfaceHighest) root.colSurfaceHighest = theme.colSurfaceHighest
-                        if (theme.colText) root.colText = theme.colText
-                        if (theme.colTextVariant) root.colTextVariant = theme.colTextVariant
-                        if (theme.colOutline) root.colOutline = theme.colOutline
-                        if (theme.colOutlineVariant) root.colOutlineVariant = theme.colOutlineVariant
-                        if (theme.colPrimary) root.colPrimary = theme.colPrimary
-                        if (theme.colTextOnPrimary) root.colTextOnPrimary = theme.colTextOnPrimary
-                        if (theme.colTertiary) root.colTertiary = theme.colTertiary
-                        if (theme.colSuccess) root.colSuccess = theme.colSuccess
-                        if (theme.colError) root.colError = theme.colError
+                        if (theme.flavors) {
+                            root.flavorPalettes = theme.flavors
+                            var flav = theme.activeFlavor || root.currentFlavor
+                            root.applyFlavor(flav)
+                        } else {
+                            root.applyThemeObject(theme)
+                        }
                     } catch (e) {
                         console.log("Error parsing theme.json:", e)
+                    }
+                }
+            }
+        }
+    }
+
+    Process {
+        id: saveThemeFlavorProc
+        property string flavor: ""
+        command: [
+            "python3", "-c",
+            "import json, os, sys; p=os.path.expanduser('~/.config/quickshell-todo-widget/theme.json'); os.makedirs(os.path.dirname(p), exist_ok=True); data=json.load(open(p)) if os.path.exists(p) else {}; data['activeFlavor']=sys.argv[1]; json.dump(data, open(p, 'w'), indent=2)",
+            flavor
+        ]
+    }
+
+    Process {
+        id: readKeybindsProc
+        running: true
+        command: [
+            "bash", "-c",
+            "cat \"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell-todo-widget/keybinds.json\" \"./keybinds.json\" 2>/dev/null | tr -d '\n'"
+        ]
+        stdout: SplitParser {
+            onRead: data => {
+                if (data && data.trim().length > 0) {
+                    try {
+                        var parsed = JSON.parse(data)
+                        var merged = Object.assign({}, root.defaultKeybinds)
+                        for (var k in parsed) {
+                            if (parsed.hasOwnProperty(k) && parsed[k]) {
+                                merged[k] = parsed[k]
+                            }
+                        }
+                        root.activeKeybinds = merged
+                    } catch (e) {
+                        console.log("Error parsing keybinds.json:", e)
                     }
                 }
             }
@@ -393,13 +614,18 @@ PanelWindow {
     // --- Process Handlers for Agenda & Google Calendar ---
     Process {
         id: syncCalendarProc
-        command: ["bash", "-c", "for p in \"$HOME/.config/quickshell-todo-widget/calendar_sync.py\" \"/home/zius/Projects/playground/calendar_sync.py\" \"./calendar_sync.py\"; do if [ -f \"$p\" ]; then python3 \"$p\"; exit 0; fi; done"]
+        command: [
+            "bash", "-c",
+            "for p in \"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell-todo-widget/calendar_sync.py\" \"$1\" \"./calendar_sync.py\"; do if [ -n \"$p\" ] && [ -f \"$p\" ]; then python3 \"$p\"; exit 0; fi; done",
+            "bash",
+            Qt.resolvedUrl("calendar_sync.py").toString().replace(/^file:\/\//, "")
+        ]
         onExited: readEventsProc.running = true
     }
 
     Process {
         id: readEventsProc
-        command: ["bash", "-c", "cat ~/.local/state/calendar_events.json | tr -d '\n'"]
+        command: ["bash", "-c", "cat \"${XDG_STATE_HOME:-$HOME/.local/state}/calendar_events.json\" 2>/dev/null | tr -d '\n'"]
         stdout: SplitParser {
             onRead: data => {
                 if (data && data.trim().length > 0) {
@@ -473,11 +699,22 @@ PanelWindow {
             if (agendaFilter === "upcoming" && ev.isToday) matches = false
 
             if (matches) {
+                var remStr = ""
+                if (ev.reminders) {
+                    if (Array.isArray(ev.reminders)) {
+                        remStr = ev.reminders.map(function(r) {
+                            return (typeof r === 'object' && r !== null) ? (r.minutes ? r.minutes + 'm' : 'default') : String(r)
+                        }).join(", ")
+                    } else {
+                        remStr = String(ev.reminders)
+                    }
+                }
                 agendaModel.append({
                     "title": ev.title,
                     "dateDisplay": ev.dateDisplay || ev.date,
                     "time": ev.time || "All Day",
                     "location": ev.location || "",
+                    "reminders": remStr,
                     "isToday": ev.isToday,
                     "source": ev.source,
                     "eventId": ev.id || 0
@@ -511,6 +748,8 @@ PanelWindow {
         border.color: root.colOutlineVariant
         border.width: 1
         clip: true
+        focus: true
+        Keys.onPressed: function(event) { root.handleKeyNavigation(event) }
 
         ColumnLayout {
             id: cardLayout
@@ -521,118 +760,156 @@ PanelWindow {
             spacing: 12
 
             // ==========================================
-            // Master Navigation: Sliding Pill Switcher
+            // Master Navigation: Sliding Pill Switcher + Flavor Button
             // ==========================================
-            Rectangle {
+            RowLayout {
                 Layout.fillWidth: true
-                height: 38
-                radius: 12
-                color: root.colSurfaceLow
+                spacing: 6
 
-                // Animated sliding background pill
                 Rectangle {
-                    id: slidingPill
-                    x: root.currentMainTab === "tasks" ? 3 : Math.floor(parent.width / 2) + 1
-                    y: 3
-                    width: Math.floor(parent.width / 2) - 4
-                    height: parent.height - 6
-                    radius: 9
-                    color: root.currentMainTab === "tasks" ? root.colPrimary : root.colTertiary
+                    Layout.fillWidth: true
+                    height: 38
+                    radius: 12
+                    color: root.colSurfaceLow
 
-                    Behavior on x {
-                        NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                    // Animated sliding background pill
+                    Rectangle {
+                        id: slidingPill
+                        x: root.currentMainTab === "tasks" ? 3 : Math.floor(parent.width / 2) + 1
+                        y: 3
+                        width: Math.floor(parent.width / 2) - 4
+                        height: parent.height - 6
+                        radius: 9
+                        color: root.currentMainTab === "tasks" ? root.colPrimary : root.colTertiary
+
+                        Behavior on x {
+                            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on color {
+                            ColorAnimation { duration: 200; easing.type: Easing.OutCubic }
+                        }
                     }
-                    Behavior on color {
-                        ColorAnimation { duration: 200; easing.type: Easing.OutCubic }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 0
+
+                        // Tasks Tab Pill
+                        Rectangle {
+                            color: "transparent"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text {
+                                    text: "task_alt"
+                                    font.family: "Material Symbols Rounded"
+                                    font.pixelSize: 16
+                                    color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colTextVariant
+                                }
+                                Text {
+                                    text: "Tasks"
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colTextVariant
+                                }
+                                Rectangle {
+                                    width: 18
+                                    height: 18
+                                    radius: 9
+                                    color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colSurfaceHigh
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(root.countPending())
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                        color: root.currentMainTab === "tasks" ? root.colPrimary : root.colTextVariant
+                                    }
+                                }
+                            }
+
+                            TapHandler {
+                                cursorShape: Qt.PointingHandCursor
+                                onTapped: root.currentMainTab = "tasks"
+                            }
+                        }
+
+                        // Agenda / Calendar Tab Pill
+                        Rectangle {
+                            color: "transparent"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            RowLayout {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text {
+                                    text: "calendar_month"
+                                    font.family: "Material Symbols Rounded"
+                                    font.pixelSize: 16
+                                    color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colTextVariant
+                                }
+                                Text {
+                                    text: "Calendar"
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colTextVariant
+                                }
+                                Rectangle {
+                                    width: 18
+                                    height: 18
+                                    radius: 9
+                                    color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colSurfaceHigh
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(root.countEvents("all"))
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                        color: root.currentMainTab === "agenda" ? root.colTertiary : root.colTextVariant
+                                    }
+                                }
+                            }
+
+                            TapHandler {
+                                cursorShape: Qt.PointingHandCursor
+                                onTapped: root.currentMainTab = "agenda"
+                            }
+                        }
                     }
                 }
 
-                RowLayout {
-                    anchors.fill: parent
-                    spacing: 0
+                // Flavor Toggle Button
+                Rectangle {
+                    id: flavorBtn
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: 12
+                    color: flavorHover.hovered ? root.colSurfaceHighest : root.colSurfaceLow
+                    border.color: flavorHover.hovered ? root.colOutline : root.colOutlineVariant
+                    border.width: 1
+                    scale: flavorTap.pressed ? 0.92 : (flavorHover.hovered ? 1.05 : 1.0)
 
-                    // Tasks Tab Pill
-                    Rectangle {
-                        color: "transparent"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                    ToolTip.visible: flavorHover.hovered
+                    ToolTip.text: "Theme: Catppuccin " + root.currentFlavor.charAt(0).toUpperCase() + root.currentFlavor.slice(1) + " (Click to cycle)"
+                    ToolTip.delay: 250
 
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                text: "task_alt"
-                                font.family: "Material Symbols Rounded"
-                                font.pixelSize: 16
-                                color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colTextVariant
-                            }
-                            Text {
-                                text: "Tasks"
-                                font.pixelSize: 13
-                                font.bold: true
-                                color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colTextVariant
-                            }
-                            Rectangle {
-                                width: 18
-                                height: 18
-                                radius: 9
-                                color: root.currentMainTab === "tasks" ? root.colTextOnPrimary : root.colSurfaceHigh
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: String(root.countPending())
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                    color: root.currentMainTab === "tasks" ? root.colPrimary : root.colTextVariant
-                                }
-                            }
-                        }
-
-                        TapHandler {
-                            cursorShape: Qt.PointingHandCursor
-                            onTapped: root.currentMainTab = "tasks"
-                        }
+                    Text {
+                        anchors.centerIn: parent
+                        text: "palette"
+                        font.family: "Material Symbols Rounded"
+                        font.pixelSize: 18
+                        color: root.colTertiary
                     }
 
-                    // Agenda / Calendar Tab Pill
-                    Rectangle {
-                        color: "transparent"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        RowLayout {
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Text {
-                                text: "calendar_month"
-                                font.family: "Material Symbols Rounded"
-                                font.pixelSize: 16
-                                color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colTextVariant
-                            }
-                            Text {
-                                text: "Calendar"
-                                font.pixelSize: 13
-                                font.bold: true
-                                color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colTextVariant
-                            }
-                            Rectangle {
-                                width: 18
-                                height: 18
-                                radius: 9
-                                color: root.currentMainTab === "agenda" ? root.colTextOnPrimary : root.colSurfaceHigh
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: String(root.countEvents("all"))
-                                    font.pixelSize: 10
-                                    font.bold: true
-                                    color: root.currentMainTab === "agenda" ? root.colTertiary : root.colTextVariant
-                                }
-                            }
-                        }
-
-                        TapHandler {
-                            cursorShape: Qt.PointingHandCursor
-                            onTapped: root.currentMainTab = "agenda"
-                        }
+                    TapHandler {
+                        id: flavorTap
+                        onTapped: root.cycleFlavor()
+                    }
+                    HoverHandler {
+                        id: flavorHover
+                        cursorShape: Qt.PointingHandCursor
                     }
                 }
             }
@@ -846,14 +1123,18 @@ PanelWindow {
                                 width: parent.width
                                 height: parent.height
                                 radius: 9
-                                color: taskHover.hovered ? root.colSurfaceHighest : (model.done ? root.colSurfaceLow : root.colSurfaceHigh)
-                                border.color: taskHover.hovered ? root.colOutline : (model.done ? "transparent" : root.colOutlineVariant)
-                                border.width: 1
-                                scale: taskHover.hovered ? 1.008 : 1.0
+                                color: root.selectedIndex === index ? root.colSurfaceHighest : (taskHover.hovered ? root.colSurfaceHighest : (model.done ? root.colSurfaceLow : root.colSurfaceHigh))
+                                border.color: root.selectedIndex === index ? root.colPrimary : (taskHover.hovered ? root.colOutline : (model.done ? "transparent" : root.colOutlineVariant))
+                                border.width: root.selectedIndex === index ? 2 : 1
+                                scale: root.selectedIndex === index ? 1.012 : (taskHover.hovered ? 1.008 : 1.0)
 
                                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
                                 Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
                                 Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+
+                                TapHandler {
+                                    onTapped: root.selectedIndex = index
+                                }
 
                                 DragHandler {
                                     id: dragHandler
@@ -1509,14 +1790,18 @@ PanelWindow {
                                 width: parent.width
                                 height: parent.height
                                 radius: 10
-                                color: eventHover.hovered ? root.colSurfaceHighest : root.colSurfaceHigh
-                                border.color: model.isToday ? root.colTertiary : root.colOutlineVariant
-                                border.width: 1
-                                scale: eventHover.hovered ? 1.008 : 1.0
+                                color: root.selectedIndex === index ? root.colSurfaceHighest : (eventHover.hovered ? root.colSurfaceHighest : root.colSurfaceHigh)
+                                border.color: root.selectedIndex === index ? root.colTertiary : (model.isToday ? root.colTertiary : root.colOutlineVariant)
+                                border.width: root.selectedIndex === index ? 2 : 1
+                                scale: root.selectedIndex === index ? 1.012 : (eventHover.hovered ? 1.008 : 1.0)
 
                                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
                                 Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
                                 Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+
+                                TapHandler {
+                                    onTapped: root.selectedIndex = index
+                                }
 
                                 DragHandler {
                                     id: eventDragHandler
@@ -1612,6 +1897,12 @@ PanelWindow {
                                                 font.pixelSize: 10
                                                 color: root.colPrimary
                                                 elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                visible: model.reminders !== undefined && model.reminders.length > 0
+                                                text: "· 🔔 " + model.reminders
+                                                font.pixelSize: 10
+                                                color: root.colTertiary
                                             }
                                         }
                                     }
