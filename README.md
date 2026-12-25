@@ -44,7 +44,9 @@ env QSG_RHI_BACKEND=vulkan qs -p ~/.config/quickshell-todo-widget/TodoWidget.qml
 You can add this command to your `hyprland.conf` or window manager autostart file to launch it on boot.
 
 ## Configuration
-To sync a remote calendar, create `~/.local/state/calendar_config.json`:
+Calendar state uses `XDG_STATE_HOME` when set, otherwise `~/.local/state`. The widget and the helper use the same paths. Existing nonempty legacy calendar config/local event files remain in place if the corresponding XDG file does not yet exist; an existing XDG file wins. Nothing is automatically moved or combined. Explicit `CALENDAR_CONFIG_FILE`, `CALENDAR_LOCAL_FILE` and `CALENDAR_OUTPUT_FILE` overrides take precedence. (Task and theme storage are unchanged.)
+
+To sync a remote calendar, use the widget settings or create `calendar_config.json` in that state directory:
 ```json
 {
   "ics_url": "https://calendar.google.com/calendar/ical/..."

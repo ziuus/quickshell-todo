@@ -611,21 +611,24 @@ PanelWindow {
         return c
     }
 
+    // Use the same helper and path rules for sync, local mutations and reads.
+    function calendarCommand(args) {
+        var helper = decodeURIComponent(Qt.resolvedUrl("calendar_sync.py").toString().replace(/^file:\/\//, ""))
+        return ["bash", "-c",
+                'helper="$1"; shift; for p in "$helper" "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell-todo-widget/calendar_sync.py" "./calendar_sync.py"; do if [ -n "$p" ] && [ -f "$p" ]; then exec python3 "$p" "$@"; fi; done; exit 1',
+                "bash", helper].concat(args)
+    }
+
     // --- Process Handlers for Agenda & Google Calendar ---
     Process {
         id: syncCalendarProc
-        command: [
-            "bash", "-c",
-            "for p in \"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell-todo-widget/calendar_sync.py\" \"$1\" \"./calendar_sync.py\"; do if [ -n \"$p\" ] && [ -f \"$p\" ]; then python3 \"$p\"; exit 0; fi; done",
-            "bash",
-            Qt.resolvedUrl("calendar_sync.py").toString().replace(/^file:\/\//, "")
-        ]
+        command: root.calendarCommand([])
         onExited: readEventsProc.running = true
     }
 
     Process {
         id: readEventsProc
-        command: ["bash", "-c", "cat \"${XDG_STATE_HOME:-$HOME/.local/state}/calendar_events.json\" 2>/dev/null | tr -d '\n'"]
+        command: root.calendarCommand(["--read-output"])
         stdout: SplitParser {
             onRead: data => {
                 if (data && data.trim().length > 0) {
@@ -647,26 +650,20 @@ PanelWindow {
         property string eventTitle: ""
         property string eventDate: ""
         property string eventTime: ""
-        command: [
-            "python3", "-c",
-            "import json, os, sys, datetime; f=os.path.expanduser('~/.local/state/calendar_local.json'); data=json.load(open(f)) if os.path.exists(f) else []; data.append({'id': int(datetime.datetime.now().timestamp()), 'title': sys.argv[1], 'date': sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else datetime.datetime.now().strftime('%Y-%m-%d'), 'time': sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else 'All Day'}); json.dump(data, open(f, 'w'), indent=2)",
-            eventTitle,
-            eventDate,
-            eventTime
-        ]
-        onExited: syncCalendarProc.running = true
+        command: root.calendarCommand(["--add-local", eventTitle, eventDate, eventTime])
+        onExited: (exitCode, exitStatus) => { if (exitCode === 0) syncCalendarProc.running = true }
     }
 
     Process {
         id: deleteLocalEventProc
         property int eventId: 0
-        command: ["python3", "-c", "import json, os; f=os.path.expanduser('~/.local/state/calendar_local.json'); data=[x for x in json.load(open(f)) if x.get('id') != " + eventId + "] if os.path.exists(f) else []; json.dump(data, open(f, 'w'), indent=2)"]
-        onExited: syncCalendarProc.running = true
+        command: root.calendarCommand(["--delete-local", String(eventId)])
+        onExited: (exitCode, exitStatus) => { if (exitCode === 0) syncCalendarProc.running = true }
     }
 
     Process {
         id: readCalendarConfigProc
-        command: ["python3", "-c", "import json, os; f=os.path.expanduser('~/.local/state/calendar_config.json'); print(json.load(open(f)).get('ics_url', '').strip()) if os.path.exists(f) else print('')"]
+        command: root.calendarCommand(["--read-ics-url"])
         stdout: SplitParser {
             onRead: data => {
                 if (data !== undefined && data !== null) {
@@ -679,12 +676,9 @@ PanelWindow {
     Process {
         id: saveCalendarConfigProc
         property string icsUrl: ""
-        command: [
-            "python3", "-c",
-            "import json, os, sys; f=os.path.expanduser('~/.local/state/calendar_config.json'); os.makedirs(os.path.dirname(f), exist_ok=True); json.dump({'ics_url': sys.argv[1].strip()}, open(f, 'w'), indent=2)",
-            icsUrl
-        ]
-        onExited: {
+        command: root.calendarCommand(["--save-ics-url", icsUrl])
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) return
             root.savedIcalUrl = icsUrl.trim()
             syncCalendarProc.running = true
         }

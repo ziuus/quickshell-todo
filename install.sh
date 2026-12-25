@@ -6,7 +6,7 @@ cp TodoWidget.qml calendar_sync.py ~/.config/quickshell-todo-widget/
 
 mkdir -p ~/.local/state
 touch ~/.local/state/todos.json
-touch ~/.local/state/calendar_local.json
+# The calendar helper initializes missing or legacy empty local state on first use.
 
 # Caelestia Hyprland autostart detection
 if [ -d "$HOME/.config/caelestia" ]; then
