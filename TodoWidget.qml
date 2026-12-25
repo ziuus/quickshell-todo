@@ -257,6 +257,7 @@ PanelWindow {
     property bool dateTimeSelectorOpen: false
     property bool calendarSettingsOpen: false
     property string savedIcalUrl: ""
+    property string eventAddError: ""
 
     Shortcut {
         sequence: "Ctrl+R"
@@ -650,8 +651,9 @@ PanelWindow {
         property string eventTitle: ""
         property string eventDate: ""
         property string eventTime: ""
-        command: root.calendarCommand(["--add-local", eventTitle, eventDate, eventTime])
-        onExited: (exitCode, exitStatus) => { if (exitCode === 0) syncCalendarProc.running = true }
+        // A single JSON argument handles arbitrary titles, including "--".
+        command: root.calendarCommand(["--add-local-json", JSON.stringify([eventTitle, eventDate, eventTime])])
+        onExited: (exitCode, exitStatus) => { eventAddRow.completeAddEvent(exitCode) }
     }
 
     Process {
@@ -1965,24 +1967,36 @@ PanelWindow {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 8
+                        enabled: !addLocalEventProc.running
 
                         RowLayout {
+                            id: eventAddRow
                             Layout.fillWidth: true
                             Layout.preferredHeight: 36
                             spacing: 8
 
                             function triggerAddEvent() {
-                                if (eventTitleInput.text.trim().length > 0) {
-                                    addLocalEventProc.eventTitle = eventTitleInput.text.trim()
-                                    addLocalEventProc.eventDate = root.selectedEventDate || root.getTodayString()
-                                    addLocalEventProc.eventTime = root.selectedEventTime || "All Day"
-                                    addLocalEventProc.running = true
-                                    eventTitleInput.text = ""
-                                    root.selectedEventDate = root.getTodayString()
-                                    root.selectedEventDateLabel = "Today"
-                                    root.selectedEventTime = "All Day"
-                                    root.dateTimeSelectorOpen = false
+                                if (addLocalEventProc.running || eventTitleInput.text.trim().length === 0)
+                                    return
+                                root.eventAddError = ""
+                                addLocalEventProc.eventTitle = eventTitleInput.text.trim()
+                                addLocalEventProc.eventDate = root.selectedEventDate || root.getTodayString()
+                                addLocalEventProc.eventTime = root.selectedEventTime || "All Day"
+                                addLocalEventProc.running = true
+                            }
+
+                            function completeAddEvent(exitCode) {
+                                if (exitCode !== 0) {
+                                    root.eventAddError = "Could not save event. Your draft was kept; check calendar state and retry."
+                                    return
                                 }
+                                root.eventAddError = ""
+                                eventTitleInput.text = ""
+                                root.selectedEventDate = root.getTodayString()
+                                root.selectedEventDateLabel = "Today"
+                                root.selectedEventTime = "All Day"
+                                root.dateTimeSelectorOpen = false
+                                syncCalendarProc.running = true
                             }
 
                             TextField {
@@ -2045,6 +2059,15 @@ PanelWindow {
                                     cursorShape: Qt.PointingHandCursor
                                 }
                             }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: addLocalEventProc.running || root.eventAddError.length > 0
+                            text: addLocalEventProc.running ? "Saving event…" : root.eventAddError
+                            font.pixelSize: 11
+                            color: root.eventAddError.length > 0 ? root.colError : root.colTextVariant
+                            wrapMode: Text.WordWrap
                         }
 
                         // Expandable Date & Time selector drawer

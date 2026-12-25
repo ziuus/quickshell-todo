@@ -98,9 +98,22 @@ class CalendarStateTests(unittest.TestCase):
         config.write_text("bad-json")
         self.cli("--save-ics-url","https://example.invalid",ok=False)
         self.assertEqual(config.read_text(),"bad-json")
+    def test_json_event_title_preserves_literal_option_end(self):
+        self.cli("--add-local-json", json.dumps(["--", "2026-12-26", "All Day"]))
+        self.assertEqual(self.read(self.xdg/"calendar_local.json")[0]["title"], "--")
+        self.assertEqual(json.loads(self.cli("--fetch-local"))[0]["title"], "--")
+
+    def test_invalid_json_event_payload_preserves_state(self):
+        self.add("Existing")
+        path = self.xdg/"calendar_local.json"
+        before = path.read_bytes()
+        for payload in ["not-json", '{}', '["one"]', '["title", 123, "time"]']:
+            self.cli("--add-local-json", payload, ok=False)
+            self.assertEqual(path.read_bytes(), before)
+
     def test_qml_all_calendar_operations_route_through_same_helper(self):
         qml=(ROOT/"TodoWidget.qml").read_text()
-        for command in ["--add-local","--delete-local","--read-ics-url","--save-ics-url","--read-output"]:
+        for command in ["--add-local-json","--delete-local","--read-ics-url","--save-ics-url","--read-output"]:
             self.assertIn('root.calendarCommand(["'+command+'"',qml)
         self.assertIn("root.calendarCommand([])",qml)
         self.assertNotRegex(qml,r"calendar_(local|config|events)\.json")
@@ -111,7 +124,7 @@ class CalendarStateTests(unittest.TestCase):
         sibling.mkdir()
         copied=sibling/"calendar_sync.py"
         copied.write_bytes(HELPER.read_bytes())
-        result=subprocess.run(["bash","-c",script,"bash",str(copied),"--add-local","Quote ' fixture","2026-12-26","All Day"],env=self.env,capture_output=True,text=True)
+        result=subprocess.run(["bash","-c",script,"bash",str(copied),"--add-local-json",json.dumps(["Quote ' fixture","2026-12-26","All Day"])],env=self.env,capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(self.read(self.xdg/"calendar_local.json")[0]["title"],"Quote ' fixture")
 

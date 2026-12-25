@@ -430,8 +430,11 @@ def write_state_json(path, data):
 
 def handle_local_command(args, local_file, config_file, output_file):
     """Widget mutation/read commands never contact remote calendars."""
-    if args.add_local is not None:
-        title, date, time = args.add_local
+    if args.add_local is not None or args.add_local_json is not None:
+        fields = args.add_local if args.add_local is not None else json.loads(args.add_local_json)
+        if not isinstance(fields, list) or len(fields) != 3 or not all(isinstance(field, str) for field in fields):
+            raise ValueError("expected title, date and time strings")
+        title, date, time = fields
         rows = read_state_json(local_file, list)
         if any(not isinstance(row, dict) for row in rows):
             raise ValueError("unexpected local calendar row")
@@ -472,6 +475,7 @@ def main(argv=None):
     parser.add_argument("--output", default=None, help="Path to output calendar_events.json file")
     widget = parser.add_mutually_exclusive_group()
     widget.add_argument("--add-local", nargs=3, metavar=("TITLE", "DATE", "TIME"))
+    widget.add_argument("--add-local-json", metavar="JSON", help="Add local event from a JSON array of title, date and time")
     widget.add_argument("--delete-local", type=int, metavar="ID")
     widget.add_argument("--read-ics-url", action="store_true")
     widget.add_argument("--save-ics-url", metavar="URL")
