@@ -9,10 +9,24 @@ import urllib.request
 import urllib.error
 import urllib.parse
 import argparse
+import tempfile
 
 STATE_DIR = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-CONFIG_FILE = os.environ.get("CALENDAR_CONFIG_FILE") or os.path.join(STATE_DIR, "calendar_config.json")
-LOCAL_EVENTS_FILE = os.environ.get("CALENDAR_LOCAL_FILE") or os.path.join(STATE_DIR, "calendar_local.json")
+def profile_file(name, override):
+    """Resolve user-owned input without silently migrating existing data."""
+    explicit = os.environ.get(override)
+    if explicit:
+        return explicit
+    current = os.path.join(STATE_DIR, name)
+    legacy = os.path.expanduser(os.path.join("~/.local/state", name))
+    # Existing pre-XDG widget data stays at its existing location until the user
+    # deliberately moves it. A canonical file wins when both exist.
+    if current != legacy and not os.path.lexists(current) and os.path.isfile(legacy) and os.path.getsize(legacy) > 0:
+        return legacy
+    return current
+
+CONFIG_FILE = profile_file("calendar_config.json", "CALENDAR_CONFIG_FILE")
+LOCAL_EVENTS_FILE = profile_file("calendar_local.json", "CALENDAR_LOCAL_FILE")
 OUTPUT_FILE = os.environ.get("CALENDAR_OUTPUT_FILE") or os.path.join(STATE_DIR, "calendar_events.json")
 TOKEN_FILE = os.environ.get("CALENDAR_GOOGLE_TOKEN_FILE") or os.path.join(STATE_DIR, "calendar_google_token.json")
 
@@ -378,6 +392,74 @@ def fetch_google_events(token_file=TOKEN_FILE, calendar_id="primary", days=14):
         return []
     return parse_google_api_events(data)
 
+def read_state_json(path, expected_type):
+    """Missing/empty state means new profile; malformed nonempty state is an error."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        return expected_type()
+    if not raw.strip():
+        return expected_type()
+    data = json.loads(raw)
+    if not isinstance(data, expected_type):
+        raise ValueError("unexpected JSON state type")
+    return data
+
+
+def write_state_json(path, data):
+    # Atomic replacement prevents a failed write from truncating valid JSON.
+    # Refuse a symlink rather than silently replacing a user's link.
+    if os.path.islink(path):
+        raise ValueError("refusing to replace a symlink")
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=parent, delete=False) as f:
+            temp_path = f.name
+            json.dump(data, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, path)
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+def handle_local_command(args, local_file, config_file, output_file):
+    """Widget mutation/read commands never contact remote calendars."""
+    if args.add_local is not None:
+        title, date, time = args.add_local
+        rows = read_state_json(local_file, list)
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError("unexpected local calendar row")
+        # Preserve the existing integer-ID format used by QML.
+        event_id = int(datetime.datetime.now().timestamp())
+        existing = {row.get("id") for row in rows if isinstance(row, dict)}
+        while event_id in existing:
+            event_id += 1
+        rows.append({"id": event_id, "title": title, "date": date or datetime.datetime.now().strftime("%Y-%m-%d"), "time": time or "All Day"})
+        write_state_json(local_file, rows)
+    elif args.delete_local is not None:
+        rows = read_state_json(local_file, list)
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError("unexpected local calendar row")
+        write_state_json(local_file, [row for row in rows if row.get("id") != args.delete_local])
+    elif args.read_ics_url:
+        print(read_state_json(config_file, dict).get("ics_url", "").strip())
+    elif args.save_ics_url is not None:
+        config = read_state_json(config_file, dict)
+        config["ics_url"] = args.save_ics_url.strip()
+        write_state_json(config_file, config)
+    elif args.read_output:
+        print(json.dumps(read_state_json(output_file, list)))
+    else:
+        return None
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Calendar sync helper for quickshell-todo")
     parser.add_argument("--fetch-google", action="store_true", help="Fetch only Google Calendar API v3 events")
@@ -388,6 +470,12 @@ def main(argv=None):
     parser.add_argument("--config", default=None, help="Path to calendar config file")
     parser.add_argument("--local-file", default=None, help="Path to local events file")
     parser.add_argument("--output", default=None, help="Path to output calendar_events.json file")
+    widget = parser.add_mutually_exclusive_group()
+    widget.add_argument("--add-local", nargs=3, metavar=("TITLE", "DATE", "TIME"))
+    widget.add_argument("--delete-local", type=int, metavar="ID")
+    widget.add_argument("--read-ics-url", action="store_true")
+    widget.add_argument("--save-ics-url", metavar="URL")
+    widget.add_argument("--read-output", action="store_true")
 
     args = parser.parse_args(argv)
 
@@ -395,6 +483,14 @@ def main(argv=None):
     config_file = args.config or CONFIG_FILE
     local_file = args.local_file or LOCAL_EVENTS_FILE
     output_file = args.output or OUTPUT_FILE
+
+    try:
+        result = handle_local_command(args, local_file, config_file, output_file)
+        if result is not None:
+            return result
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        sys.stderr.write(f"Local calendar state operation failed: {e}\n")
+        return 1
 
     os.makedirs(os.path.dirname(os.path.abspath(output_file)), exist_ok=True)
 
