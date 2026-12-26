@@ -43,6 +43,8 @@ env QSG_RHI_BACKEND=vulkan qs -p ~/.config/quickshell-todo-widget/TodoWidget.qml
 ```
 You can add this command to your `hyprland.conf` or window manager autostart file to launch it on boot.
 
+Task state uses `$XDG_STATE_HOME/todos.json` (default `~/.local/state/todos.json`); a nonempty legacy file is used in place if there is no canonical file. Changes save atomically and the widget shows a retry action if saving fails. Keep the widget open until the saving message clears. A malformed existing file is not overwritten.
+
 ## Configuration
 Calendar state uses `XDG_STATE_HOME` when set, otherwise `~/.local/state`. The widget and the helper use the same paths. Existing nonempty legacy calendar config/local event files remain in place if the corresponding XDG file does not yet exist; an existing XDG file wins. Nothing is automatically moved or combined. Explicit `CALENDAR_CONFIG_FILE`, `CALENDAR_LOCAL_FILE` and `CALENDAR_OUTPUT_FILE` overrides take precedence. (Task and theme storage are unchanged.)
 

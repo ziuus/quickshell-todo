@@ -2,10 +2,8 @@
 echo "Installing Quickshell Todo & Calendar Widget..."
 
 mkdir -p ~/.config/quickshell-todo-widget
-cp TodoWidget.qml calendar_sync.py ~/.config/quickshell-todo-widget/
+cp TodoWidget.qml calendar_sync.py todo_state.py ~/.config/quickshell-todo-widget/
 
-mkdir -p ~/.local/state
-touch ~/.local/state/todos.json
 # The calendar helper initializes missing or legacy empty local state on first use.
 
 # Caelestia Hyprland autostart detection
