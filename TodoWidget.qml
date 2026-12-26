@@ -247,6 +247,10 @@ PanelWindow {
     property string activeFilter: "all"     // "all" | "active" | "done"
     property var masterList: []
     property string lastResetDate: ""
+    property bool todoLoaded: false
+    property bool todoWriteInFlight: false
+    property string todoQueuedPayload: ""
+    property string todoError: ""
 
     // Agenda State
     property string agendaFilter: "today" // "today" | "upcoming" | "all"
@@ -312,15 +316,10 @@ PanelWindow {
     }
 
     // --- Process Handlers for Tasks ---
-    Process {
-        id: initFile
-        command: ["bash", "-c", "mkdir -p ~/.local/state && touch ~/.local/state/todos.json"]
-        running: true
-        onExited: {
-            readProc.running = true
-            syncCalendarProc.running = true
-            readCalendarConfigProc.running = true
-        }
+    Component.onCompleted: {
+        root.beginTodoRead()
+        syncCalendarProc.running = true
+        readCalendarConfigProc.running = true
     }
 
     Process {
@@ -384,103 +383,123 @@ PanelWindow {
         }
     }
 
-    Process {
-        id: readProc
-        command: ["bash", "-c", "cat ~/.local/state/todos.json | tr -d '\n'"]
-        stdout: SplitParser {
-            onRead: data => {
-                if (data && data.trim().length > 0) {
-                    try {
-                        var parsed = JSON.parse(data)
-                        var curDate = root.getTodayString()
-                        var rawList = []
-                        var fileResetDate = ""
+    function todoCommand(args) {
+        var helper = decodeURIComponent(Qt.resolvedUrl("todo_state.py").toString().replace(/^file:\/\//, ""))
+        return ["python3", helper].concat(args)
+    }
 
-                        if (Array.isArray(parsed)) {
-                            rawList = parsed
-                            fileResetDate = ""
-                        } else if (parsed && typeof parsed === "object") {
-                            fileResetDate = parsed.lastResetDate || ""
-                            if (Array.isArray(parsed.tasks)) {
-                                rawList = parsed.tasks
-                            } else if (Array.isArray(parsed.master)) {
-                                rawList = parsed.master
-                            } else {
-                                if (Array.isArray(parsed.today)) {
-                                    rawList = rawList.concat(parsed.today.map(t => ({ text: t.text, done: t.done, type: "today", lastCompletedDate: t.lastCompletedDate || "" })))
-                                }
-                                if (Array.isArray(parsed.daily)) {
-                                    rawList = rawList.concat(parsed.daily.map(t => ({ text: t.text, done: t.done, type: "daily", lastCompletedDate: t.lastCompletedDate || "" })))
-                                }
-                            }
-                        }
+    function beginTodoRead() {
+        if (readProc.running || root.todoLoaded) return
+        readProc.output = ""
+        root.todoError = ""
+        readProc.running = true
+    }
 
-                        var isDifferentDay = (fileResetDate !== "" && fileResetDate !== curDate)
-                        var isLegacyFile = (fileResetDate === "")
-                        var list = []
+    function completeTodoRead(exitCode) {
+        if (exitCode !== 0) {
+            root.todoError = "Could not read tasks. Existing file was kept. Retry after checking it."
+            return
+        }
+        try {
+            var parsed = JSON.parse(readProc.output)
+            var curDate = root.getTodayString()
+            var rawList = []
+            var fileResetDate = ""
 
-                        for (var i = 0; i < rawList.length; i++) {
-                            var item = rawList[i]
-                            var textVal = item.text || item
-                            var typeVal = item.type || "today"
-                            var doneVal = !!item.done
-                            var lastComp = item.lastCompletedDate || ""
-
-                            if (typeVal === "daily") {
-                                if (doneVal) {
-                                    if (lastComp && lastComp !== curDate) {
-                                        doneVal = false
-                                        lastComp = ""
-                                    } else if (!lastComp && (isDifferentDay || isLegacyFile)) {
-                                        doneVal = false
-                                        lastComp = ""
-                                    }
-                                }
-                                list.push({
-                                    text: textVal,
-                                    done: doneVal,
-                                    type: "daily",
-                                    lastCompletedDate: lastComp
-                                })
-                            } else {
-                                if ((isDifferentDay || isLegacyFile) && doneVal && lastComp && lastComp !== curDate) {
-                                    // prune completed one-off task from previous day
-                                } else {
-                                    list.push({
-                                        text: textVal,
-                                        done: doneVal,
-                                        type: "today",
-                                        lastCompletedDate: lastComp
-                                    })
-                                }
-                            }
-                        }
-
-                        root.masterList = list
-                        root.lastResetDate = curDate
-
-                        if (isDifferentDay || isLegacyFile) {
-                            root.saveTodos()
-                        }
-                        root.syncTaskModel()
-                    } catch (e) {
-                        console.log("Error parsing todos.json: " + e)
-                        root.syncTaskModel()
-                    }
+            if (Array.isArray(parsed)) {
+                rawList = parsed
+                fileResetDate = ""
+            } else if (parsed && typeof parsed === "object") {
+                fileResetDate = parsed.lastResetDate || ""
+                if (Array.isArray(parsed.tasks)) {
+                    rawList = parsed.tasks
+                } else if (Array.isArray(parsed.master)) {
+                    rawList = parsed.master
                 } else {
-                    root.syncTaskModel()
+                    if (Array.isArray(parsed.today)) {
+                        rawList = rawList.concat(parsed.today.map(t => ({ text: typeof t === "string" ? t : t.text, done: t.done, type: "today", lastCompletedDate: t.lastCompletedDate || "" })))
+                    }
+                    if (Array.isArray(parsed.daily)) {
+                        rawList = rawList.concat(parsed.daily.map(t => ({ text: typeof t === "string" ? t : t.text, done: t.done, type: "daily", lastCompletedDate: t.lastCompletedDate || "" })))
+                    }
                 }
             }
+
+            var isDifferentDay = (fileResetDate !== "" && fileResetDate !== curDate)
+            var isLegacyFile = (fileResetDate === "")
+            var list = []
+
+            for (var i = 0; i < rawList.length; i++) {
+                var item = rawList[i]
+                var textVal = item.text || item
+                var typeVal = item.type || "today"
+                var doneVal = !!item.done
+                var lastComp = item.lastCompletedDate || ""
+
+                if (typeVal === "daily") {
+                    if (doneVal) {
+                        if (lastComp && lastComp !== curDate) {
+                            doneVal = false
+                            lastComp = ""
+                        } else if (!lastComp && (isDifferentDay || isLegacyFile)) {
+                            doneVal = false
+                            lastComp = ""
+                        }
+                    }
+                    list.push({
+                        text: textVal,
+                        done: doneVal,
+                        type: "daily",
+                        lastCompletedDate: lastComp
+                    })
+                } else {
+                    if ((isDifferentDay || isLegacyFile) && doneVal && lastComp && lastComp !== curDate) {
+                        // prune completed one-off task from previous day
+                    } else {
+                        list.push({
+                            text: textVal,
+                            done: doneVal,
+                            type: "today",
+                            lastCompletedDate: lastComp
+                        })
+                    }
+                }
+            }
+
+            root.masterList = list
+            root.lastResetDate = curDate
+            root.todoLoaded = true
+            root.todoError = ""
+
+            if (isDifferentDay || isLegacyFile) {
+                root.saveTodos()
+            }
+            root.syncTaskModel()
+        } catch (e) {
+            root.todoLoaded = false
+            root.todoError = "Could not parse tasks. Existing file was kept."
         }
+    }
+
+    Process {
+        id: readProc
+        property string output: ""
+        command: root.todoCommand(["--read"])
+        stdout: SplitParser {
+            onRead: data => { readProc.output = data }
+        }
+        onExited: (exitCode, exitStatus) => { root.completeTodoRead(exitCode) }
     }
 
     Process {
         id: writeProc
         property string content: "{}"
-        command: ["bash", "-c", "cat << 'EOF' > ~/.local/state/todos.json\n" + content + "\nEOF"]
+        command: root.todoCommand(["--save-json", content])
+        onExited: (exitCode, exitStatus) => { root.completeTodoSave(exitCode) }
     }
 
     function checkDayRollover() {
+        if (!root.todoLoaded) return
         var curDate = getTodayString()
         if (root.lastResetDate === curDate) return
 
@@ -516,14 +535,33 @@ PanelWindow {
     }
 
     function saveTodos() {
+        if (!root.todoLoaded) return
         var curDate = getTodayString()
         root.lastResetDate = curDate
-        var payload = {
+        root.todoQueuedPayload = JSON.stringify({
             "lastResetDate": curDate,
             "tasks": masterList
-        }
-        writeProc.content = JSON.stringify(payload, null, 2)
+        })
+        root.flushTodoSave()
+    }
+
+    function flushTodoSave() {
+        if (!root.todoLoaded || root.todoWriteInFlight || writeProc.running || !root.todoQueuedPayload) return
+        writeProc.content = root.todoQueuedPayload
+        root.todoQueuedPayload = ""
+        root.todoWriteInFlight = true
         writeProc.running = true
+    }
+
+    function completeTodoSave(exitCode) {
+        root.todoWriteInFlight = false
+        if (exitCode !== 0) {
+            if (!root.todoQueuedPayload) root.todoQueuedPayload = writeProc.content
+            root.todoError = "Tasks not saved. Changes are kept in memory. Retry save."
+            return
+        }
+        root.todoError = ""
+        if (root.todoQueuedPayload) Qt.callLater(root.flushTodoSave)
     }
 
     function syncTaskModel() {
@@ -547,6 +585,7 @@ PanelWindow {
     }
 
     function toggleTask(rawIndex) {
+        if (!root.todoLoaded) return
         if (rawIndex >= 0 && rawIndex < masterList.length) {
             var curDate = getTodayString()
             var temp = masterList
@@ -564,6 +603,7 @@ PanelWindow {
     }
 
     function toggleRecurring(rawIndex) {
+        if (!root.todoLoaded) return
         if (rawIndex >= 0 && rawIndex < masterList.length) {
             var curDate = getTodayString()
             var temp = masterList
@@ -579,6 +619,7 @@ PanelWindow {
     }
 
     function deleteTask(rawIndex) {
+        if (!root.todoLoaded) return
         console.log("deleteTask triggered! rawIndex: " + rawIndex)
         if (rawIndex >= 0 && rawIndex < masterList.length) {
             var temp = masterList
@@ -590,6 +631,7 @@ PanelWindow {
     }
 
     function addTask(text, type) {
+        if (!root.todoLoaded || !text.trim()) return false
         console.log("addTask triggered! text: " + text + " type: " + type)
         var temp = masterList
         temp.push({
@@ -601,6 +643,7 @@ PanelWindow {
         masterList = temp
         saveTodos()
         syncTaskModel()
+        return true
     }
 
 
@@ -958,6 +1001,24 @@ PanelWindow {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !root.todoLoaded || root.todoWriteInFlight || root.todoQueuedPayload.length > 0 || root.todoError.length > 0
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: root.todoError || (!root.todoLoaded ? "Loading tasks..." : "Saving task changes...")
+                            color: root.todoError ? root.colError : root.colTextVariant
+                            font.pixelSize: 11
+                        }
+                        Button {
+                            visible: root.todoError.length > 0
+                            enabled: !root.todoWriteInFlight && !readProc.running
+                            text: root.todoLoaded ? "Retry save" : "Retry load"
+                            onClicked: root.todoLoaded ? root.flushTodoSave() : root.beginTodoRead()
+                        }
+                    }
 
                     // Filter Icon Pills: All | Active | Done | Daily
                     RowLayout {
@@ -1337,6 +1398,7 @@ PanelWindow {
 
                         TextField {
                             id: inputField
+                            enabled: root.todoLoaded
                             Layout.fillWidth: true
                             Layout.preferredHeight: 36
                             implicitHeight: 36
@@ -1363,8 +1425,7 @@ PanelWindow {
 
                             onAccepted: {
                                 if (text.trim().length > 0) {
-                                    root.addTask(text.trim(), root.nextTaskIsDaily ? "daily" : "today")
-                                    text = ""
+                                    if (root.addTask(text.trim(), root.nextTaskIsDaily ? "daily" : "today")) text = ""
                                 }
                             }
                         }
